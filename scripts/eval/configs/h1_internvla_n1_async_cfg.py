@@ -14,26 +14,26 @@ eval_cfg = EvalCfg(
         model_name='internvla_n1',
         ckpt_path='',
         model_settings={
-            'env_num': 1,
-            'sim_num': 1,
-            'model_path': "checkpoints/InternVLA-N1-DualVLN",
-            'camera_intrinsic': [[585.0, 0.0, 320.0], [0.0, 585.0, 240.0], [0.0, 0.0, 1.0]],
-            'width': 640,
-            'height': 480,
-            'hfov': 79,
-            'resize_w': 384,
-            'resize_h': 384,
-            'max_new_tokens': 1024,
-            'num_frames': 32,
-            'num_history': 8,
-            'num_future_steps': 4,
-            'device': 'cuda:0',
-            'predict_step_nums': 32,
-            'continuous_traj': True,
-            'infer_mode': 'partial_async',  # You can choose "sync" or "partial_async", but for this model, "partial_async" is better.
+            'env_num': 1,  # 并行环境数；真机或单实例推理一般设为 1
+            'sim_num': 1,  # 并行仿真实例数；这里主要是占位配置，真机通常保持 1
+            'model_path': "/Users/herry/Desktop/python_files/project/weights/internnav",  # 模型权重目录
+            'camera_intrinsic': [[585.0, 0.0, 320.0], [0.0, 585.0, 240.0], [0.0, 0.0, 1.0]],  # 相机内参矩阵
+            'width': 640,  # 输入图像原始宽度
+            'height': 480,  # 输入图像原始高度
+            'hfov': 79,  # 相机水平视场角，单位为度
+            'resize_w': 384,  # 输入大模型前的图像缩放宽度
+            'resize_h': 384,  # 输入大模型前的图像缩放高度
+            'max_new_tokens': 1024,  # System 2 单次生成的最大 token 数
+            'num_frames': 32,  # 时序/视频分支预留帧数配置
+            'num_history': 8,  # 提供给 System 2 的历史观测帧数
+            'num_future_steps': 4,  # 希望低层执行的短期未来步数
+            'device': 'cuda:0',  # 推理设备
+            'predict_step_nums': 32,  # System 1 轨迹生成时的预测长度
+            'continuous_traj': True,  # True: 输出连续轨迹；False: 更偏离散动作
+            'infer_mode': 'partial_async',  # 双系统推理模式：sync 或 partial_async；通常 partial_async 更快
             # debug
-            'vis_debug': True,  # If vis_debug=True, you can get visualization results
-            'vis_debug_path': './logs/test_n1/vis_debug',
+            'vis_debug': True,  # 是否保存调试可视化结果
+            'vis_debug_path': './logs/test_n1/vis_debug',  # 调试可视化输出目录
         },
     ),
     env=EnvCfg(
