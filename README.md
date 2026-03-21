@@ -1,303 +1,374 @@
-<div align="center">
+# InternNav Reproduction Notes
 
-[![demo](assets/InternNav.gif "demo")](https://www.youtube.com/watch?v=fD0F1jIax5Y)
+这是我基于官方 [InternNav](https://github.com/InternRobotics/InternNav) 做的复现与部署整理版 README，主要面向：
 
-[![HomePage](https://img.shields.io/badge/HomePage-144B9E?logo=ReactOS&logoColor=white)](https://internrobotics.github.io/internvla-n1.github.io/)
-[![Technical Report — InternVLA-N1](https://img.shields.io/badge/Technical_Report-InternVLA--N1-BB2649?logo=adobeacrobatreader&logoColor=white)](https://internrobotics.github.io/internvla-n1.github.io/static/pdfs/InternVLA_N1.pdf)
-[![DualVLN Paper — arXiv](https://img.shields.io/badge/arXiv-DualVLN-B31B1B?logo=arxiv&logoColor=white)](https://arxiv.org/abs/2512.08186)
-[![doc](https://img.shields.io/badge/Document-FFA500?logo=readthedocs&logoColor=white)](https://internrobotics.github.io/user_guide/internnav/index.html)
-[![GitHub star chart](https://img.shields.io/github/stars/InternRobotics/InternNav?style=square)](https://github.com/InternRobotics/InternNav)
-[![GitHub Issues](https://img.shields.io/github/issues/InternRobotics/InternNav)](https://github.com/InternRobotics/InternNav/issues)
-<a href="https://cdn.vansin.top/taoyuan.jpg"><img src="https://img.shields.io/badge/WeChat-07C160?logo=wechat&logoColor=white" height="20" style="display:inline"></a>
-[![Discord](https://img.shields.io/discord/1373946774439591996?logo=discord)](https://discord.gg/5jeaQHUj4B)
+- `InternVLA-N1 / DualVLN` 环境配置
+- `ROS 2 + RealSense` 数据采集与回放
+- `scripts/realworld` 真机部署链路理解
+- `Unitree Go2 / Go2W / B2` 边缘部署调试
 
-</div>
+这份文档更偏实践记录，目标是把从环境搭建到模型 warmup 跑通的关键步骤串起来。
 
-## 🏠 Introduction
+## Related Links
 
-InternNav is an All-in-one open-source toolbox for embodied navigation based on PyTorch, Habitat and Isaac Sim.
+- Official repo: https://github.com/InternRobotics/InternNav
+- Official docs: https://internrobotics.github.io/user_guide/internnav/tutorials/index.html
+- Go2 deployment repo: https://github.com/cmjang/InternNav-deploy
+- InternVLA-N1 DualVLN weights: https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN
+- DualVLN paper: https://arxiv.org/abs/2512.08186
 
-### Highlights
-- Modular Support of the Entire Navigation System
+## Repository Notes
 
-We support modular customization and study of the entire navigation system, including vision-language navigation with discrete action space (VLN-CE), visual navigation (VN) given point/image/trajectory goals, and the whole VLN system with continuous trajectory outputs.
+本仓库里和复现相关的几个重点脚本：
 
-- Compatibility with Mainstream Simulation Platforms
+- `scripts/realworld/http_internvla_server.py`
+  真机侧模型服务端，负责加载 `InternVLAN1AsyncAgent`
+- `scripts/realworld/http_internvla_client.py`
+  ROS 2 客户端，订阅 RGB / depth / odom，并与服务端通信
+- `scripts/realworld/download_internvla_weights.py`
+  下载 `InternVLA-N1-DualVLN` 权重的辅助脚本
+- `scripts/realworld/debug_real_image_internvla.py`
+  离线真实图片调试脚本，支持只传 RGB，depth 可选
 
-The toolbox is compatible with different training and evaluation requirements, supporting different environments for the usage of mainstream simulation platforms such as Habitat and Isaac Sim.
+## 1. ROS 2 RealSense Workflow
 
-- Comprehensive Datasets, Models and Benchmarks
+标准的 ROS 2 传感器数据采集与回放流程如下。
 
-The toolbox supports the most comprehensive 6 datasets \& benchmarks and 10+ popular baselines, including both mainstream and our established brand new ones.
+### 1.1 启动相机驱动
 
-- State of the Art
-
-The toolbox supports the most advanced high-quality navigation dataset, InternData-N1, which includes 3k+ scenes and 830k VLN data covering diverse embodiments and scenes, and the first dual-system navigation foundation model with leading performance on all the benchmarks and zero-shot generalization capability in the real world, InternVLA-N1.
-
-## 🔥 News
-| Time   | Update |
-|---------|--------|
-| 2026/01 | InternNav v0.3.0 released. |
-| 2025/12 | We introduce Interactive Instance Goal Navigation (IIGN) and release VL-LN Bench to enable InternVLA-N1 to solve this task, with large-scale dialog-trajectory collection plus training and evaluation support. See [our website](https://0309hws.github.io/VL-LN.github.io/) for details.|
-| 2025/12 | Training code for InternVLA-N1 and the corresponding [usage doc](https://internrobotics.github.io/user_guide/internnav/quick_start/training.html) is now available. This release provides two model configurations: InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> with NavDP*</span> and InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> DualVLN </span>. For model architecture and training details, please refer to the [DualVLN paper](https://arxiv.org/abs/2512.08186).|
-| 2025/11 | InternNav v0.2.0 released — added distributed evaluation support for VLN-PE.|
-| 2025/10 | Add a [inference-only demo](scripts/notebooks/inference_only_demo.ipynb) of InternVLA-N1. |
-| 2025/10 | InternVLA-N1 [technical report](https://internrobotics.github.io/internvla-n1.github.io/static/pdfs/InternVLA_N1.pdf) is released. Please check our [homepage](https://internrobotics.github.io/internvla-n1.github.io/). |
-| 2025/09 | Real-world deployment code of InternVLA-N1 released. Upload 3D printing [files](assets/3d_printing_files/go2_stand.STEP) for Unitree Go2. |
-| 2025/07 | Hosting the 🏆 IROS 2025 Grand Challenge (see updates at [official website](https://internrobotics.shlab.org.cn/challenge/2025/)) |
-| 2025/07 | InternNav v0.1.1 released |
-
-## 📋 Table of Contents
-- [🏠 Introduction](#-introduction)
-- [🔥 News](#-news)
-- [📚 Getting Started](#-getting-started)
-- [📦 Overview of Benchmark \& Model Zoo](#-overview)
-- [🔧 Customization](#-customization)
-- [👥 Contribute](#-contribute)
-- [🚀 Community Deployment & Best Practices](#-community-deployment--best-practices)
-- [🔗 Citation](#-citation)
-- [📄 License](#-license)
-- [👏 Acknowledgements](#-acknowledgements)
-
-## 📚 Getting Started
-
-Please refer to the [documentation](https://internrobotics.github.io/user_guide/internnav/quick_start/index.html) for quick start with InternNav, from installation to training or evaluating supported models.
-
-## 📦 Overview
-
-### 🧪 Supported Benchmarks
-
-<table align="center">
-  <tbody>
-    <tr align="center" valign="bottom">
-      <td>
-         <b>VLN Benchmarks</b>
-      </td>
-      <td>
-         <b>VN Benchmarks</b>
-      </td>
-   </tr>
-   <tr align="center" valign="top">
-      <td>
-         <ul>
-            <li align="left"><a href="https://arxiv.org/abs/2004.02857">VLN-CE</a></li>
-            <li align="left"><a href="https://arxiv.org/abs/2507.13019">VLN-PE</a></li>
-         </ul>
-      </td>
-      <td>
-         <ul>
-            <li align="left"><a href="https://arxiv.org/abs/2505.08712">Cluttered Environments</a></li>
-            <li align="left"><a href="https://arxiv.org/abs/2505.08712">GRScenes-100</a></li>
-         </ul>
-      </td>
-   </tbody>
-</table>
-
-### 🤗 Model Zoo & Downloads
-
-<table align="center">
-  <tbody>
-    <tr align="center" valign="bottom">
-      <td>
-         <b>🧠 VLN Single-System</b>
-      </td>
-      <td>
-         <b>🎯 VN System (System1)</b>
-      </td>
-      <td>
-         <b>🤝 VLN Multi-System</b>
-      </td>
-   </tr>
-   <tr align="center" valign="top">
-      <td>
-         <ul>
-            <li align="left"><a href="https://huggingface.co/InternRobotics/VLN-PE">Seq2Seq</a></li>
-            <li align="left"><a href="https://huggingface.co/InternRobotics/VLN-PE">CMA</a></li>
-            <li align="left"><a href="https://huggingface.co/InternRobotics/VLN-PE">RDP</a></li>
-            <li align="left"><a href="https://github.com/InternRobotics/StreamVLN">StreamVLN</a> <em>(coming soon)</em></li>
-         </ul>
-      </td>
-      <td>
-         <ul>
-            <li align="left"><a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library">DD-PPO</a></li>
-            <li align="left"><a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library">iPlanner</a></li>
-            <li align="left"><a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library">ViPlanner</a></li>
-            <li align="left"><a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library">GNM</a></li>
-            <li align="left"><a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library">ViNT</a></li>
-            <li align="left"><a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library">NoMad</a></li>
-            <li align="left"><a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library">NavDP <small>InternVLA-N1 (System 1)</small></a></li>
-         </ul>
-      </td>
-      <td>
-         <ul>
-            <li align="left"><a href="https://huggingface.co/InternRobotics/InternVLA-N1-System2">InternVLA-N1 (System 2)</a> + <a href="https://github.com/InternRobotics/NavDP?tab=readme-ov-file#%EF%B8%8F-installation-of-baseline-library" style="color: #1e90ff;">Decoupled System1</a></li>
-            <li align="left"><a href="https://huggingface.co/InternRobotics/InternVLA-N1-w-NavDP">InternVLA-N1 (Dual System) <small>w/ NavDP*</small> </a>  <small> (NavDP*</small> indicates joint tuning with System 2)</li>
-            <li align="left"><a href="https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN">InternVLA-N1 (Dual System) <small>DualVLN</small></a></li>
-         </ul>
-      </td>
-   </tbody>
-</table>
-
-<!-- **📝 Note:**
-- VLN-CE RxR benchmark and StreamVLN model will be supported soon.
-- **NE**: Navigation Error (lower is better) • **OS**: Oracle Success (higher is better) • **SR**: Success Rate (higher is better) • **SPL**: Success weighted by Path Length (higher is better) -->
-
-
-### 📊 Benchmark Results
-
-
-#### <u>VLN-CE Benchmarks</u>
-
-**📍 R2R Dataset**
-| Model | Observation | NE ↓ | OS ↑ | SR ↑ | SPL ↑ |
-|-------|-------------|------|------|------|-------|
-| InternVLA-N1-wo-dagger (S2) + [ShortestPathFollower](https://aihabitat.org/docs/habitat-lab/habitat.tasks.nav.shortest_path_follower.ShortestPathFollower.html) | - | 4.89 | 60.6 | 55.4 | 52.1 |
-| InternVLA-N1-wo-dagger (Dual System) <span style="color: #28a745; font-size: 0.9em"> with NavDP*</span>  | RGB-D | 4.83 | 63.3 | 58.2 | 54.0 |
-| InternVLA-N1 (S2) + [ShortestPathFollower](https://aihabitat.org/docs/habitat-lab/habitat.tasks.nav.shortest_path_follower.ShortestPathFollower.html) | - | 4.25 | 68.3 | 60.9 | 55.2 |
-| InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> with NavDP*</span> | RGB-D | 4.22 | 70.4 | 64.1 | 58.1 |
-| InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> DualVLN </span> | RGB | **4.05** | **70.7** | **64.3** | **58.5** |
-
-**📍 RxR Dataset**
-| Model | Observation | NE ↓ |  SR ↑ | SPL ↑ | nDTW ↑ |
-|-------|-------------|------|------|------|-------|
-| InternVLA-N1 (S2) + [ShortestPathFollower](https://aihabitat.org/docs/habitat-lab/habitat.tasks.nav.shortest_path_follower.ShortestPathFollower.html) | - | 5.71 | 63.5 | 55.0 | 46.8 |
-| InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> with NavDP*</span> | RGB-D | 4.70 | 59.7 | 50.6 | 69.7 |
-| InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> DualVLN </span> | RGB | **4.58** | **61.4** | **51.8** | **70.0** |
-
-#### <u>VLN-PE Benchmarks</u>
-
-**📍 Flash Controller on R2R Unseen**
-| Model | NE ↓ | OS ↑ | SR ↑ | SPL ↑ |
-|-------|------|------|------|-------|
-| Seq2Seq | 8.27 | 43.0 | 15.7 | 9.7 |
-| CMA | 7.52 | 45.0 | 24.4 | 18.2 |
-| RDP | 6.98 | 42.5 | 24.9 | 17.5 |
-| InternVLA-N1 (System 2) + iPlanner | 4.91 | 55.53 | 47.07 | 41.09 |
-| InternVLA-N1 (System 2) + NavDP | 4.22 | 67.33 | 58.72 | 50.98 |
-| InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> DualVLN </span> | **3.90** | **69.93** | **63.62** | **56.49** |
-
-**📍 Physical Controller on R2R Unseen**
-| Model | NE ↓ | OS ↑ | SR ↑ | SPL ↑ |
-|-------|------|------|------|-------|
-| Seq2Seq | 7.88 | 28.1 | 15.1 | 10.7 |
-| CMA | 7.26 | 31.4 | 22.1 | 18.6 |
-| RDP | 6.72 | 36.9 | 25.2 | 17.7 |
-| InternVLA-N1 (Dual System)<span style="color: #28a745; font-size: 0.9em"> DualVLN </span> | **4.66** | **55.9** | **51.6** | **42.49** |
-
-
-#### <u>Visual Navigation Benchmarks</u>
-
-**📍 ClutteredEnv Dataset**
-| Model | SR ↑ | SPL ↑ |
-|-------|------|-------|
-| iPlanner | 84.8 | 83.6 |
-| ViPlanner | 72.4 | 72.3 |
-| NavDP <InternVLA-N1 (System 1)> | **89.8** | **87.7** |
-
-**📍 InternScenes Dataset**
-| Model | SR ↑ | SPL ↑ |
-|-------|------|-------|
-| iPlanner | 48.8 | 46.7 |
-| ViPlanner | 54.3 | 52.5 |
-| NavDP <InternVLA-N1 (System 1)> | **65.7** | **60.7** |
-
-## 🔧 Customization
-
-Please refer to the [tutorial](https://internrobotics.github.io/user_guide/internnav/tutorials/index.html) for advanced usage of InternNav, including customization of datasets, models and experimental settings.
-
-## 👥 Contribute
-
-If you would like to contribute to InternNav, please check out our [contribution guide]().
-For example, raising issues, fixing bugs in the framework, and adapting or adding new policies and data to the framework.
-
-**Note:** We welcome the feedback of the model's zero-shot performance when deploying in your own environment. Please show us your results and offer us your future demands regarding the model's capability. We will select the most valuable ones and collaborate with users together to solve them in the next few months :)
-
-## 🚀 Community Deployment & Best Practices
-
-We are excited to see InternNav being deployed and extended by the community across different robots and real-world scenarios.
-Below are selected community-driven deployment guides and solution write-ups, which may serve as practical references for advanced users.
-
-- **IROS Challenge Nav Track: Champion Solution (2025)**
-  A complete system-level solution and design analysis for Vision-and-Language Navigation in Physical Environments.
-  🔗 https://zhuanlan.zhihu.com/p/1969046543286907790
-
-- **Go2 Series Deployment Tutorial (ShanghaiTech University)**
-  Step-by-step edge deployment guide for InternNav-based perception and navigation.
-  🔗 https://github.com/cmjang/InternNav-deploy
-
-- **G1 Series Deployment Tutorial (Wuhan University)**
-  Detailed educational materials on vision-language navigation deployment.
-  🔗 [*Chapter 5: Vision-Language Navigation (Part II)*](https://mp.weixin.qq.com/s/p3cJzbRvecMajiTh9mXoAw)
-
-## 🔗 Citation
-
-If you find our InternVLA-N1 (Dual System) model helpful, please cite our ICLR paper and previous technical report:
-```bibtex
-@inproceedings{
-  wei2026ground,
-  title={Ground Slow, Move Fast: A Dual-System Foundation Model for Generalizable Vision-Language Navigation},
-  author={Meng Wei and Chenyang Wan and Jiaqi Peng and Xiqian Yu and Yuqiang Yang and Delin Feng and Wenzhe Cai and Chenming Zhu and Tai Wang and Jiangmiao Pang and Xihui Liu},
-  booktitle={The Fourteenth International Conference on Learning Representations},
-  year={2026},
-  url={https://openreview.net/forum?id=GK4rznYwhn}
-}
-@misc{internvla-n1,
-    title = {{InternVLA-N1: An} Open Dual-System Navigation Foundation Model with Learned Latent Plans},
-    author = {InternNav Team},
-    year = {2025},
-    booktitle={arXiv},
-}
+```bash
+cd realsense_ws/
+source install/setup.bash
+ros2 launch realsense2_camera rs_launch.py enable_pointcloud:=true device_type:=d435
 ```
 
-If you use this InternNav codebase to develop your method, please cite our codebase:
-```bibtex
-@misc{internnav2025,
-    title = {{InternNav: InternRobotics'} open platform for building generalized navigation foundation models},
-    author = {InternNav Contributors},
-    howpublished={\url{https://github.com/InternRobotics/InternNav}},
-    year = {2025}
-}
+### 1.2 检查话题
+
+```bash
+ros2 topic list
+ros2 topic echo /camera/color/image_raw
 ```
 
+### 1.3 录制与回放
 
-<details><summary>If you use the specific pretrained models and benchmarks, please kindly cite the original papers below.</summary>
+```bash
+mkdir -p bags
+cd bags
 
-```BibTex
+ros2 bag record /camera/color/image_raw
+ros2 bag record /camera/color/image_raw /camera/depth/image_rect_raw
 
-@inproceedings{vlnpe,
-  title={Rethinking the Embodied Gap in Vision-and-Language Navigation: A Holistic Study of Physical and Visual Disparities},
-  author={Wang, Liuyi and Xia, Xinyuan and Zhao, Hui and Wang, Hanqing and Wang, Tai and Chen, Yilun and Liu, Chengju and Chen, Qijun and Pang, Jiangmiao},
-  booktitle={Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV)},
-  year={2025}
-}
-@inproceedings{streamvln,
-    title = {StreamVLN: Streaming Vision-and-Language Navigation via SlowFast Context Modeling},
-    author = {Wei, Meng and Wan, Chenyang and Yu, Xiqian and Wang, Tai and Yang, Yuqiang and Mao, Xiaohan and Zhu, Chenming and Cai, Wenzhe and Wang, Hanqing and Chen, Yilun and Liu, Xihui and Pang, Jiangmiao},
-    booktitle={2026 IEEE International Conference on Robotics and Automation (ICRA)},
-    year = {2026}
-}
-@inproceedings{navdp,
-    title = {NavDP: Learning Sim-to-Real Navigation Diffusion Policy with Privileged Information Guidance},
-    author = {Wenzhe Cai, Jiaqi Peng, Yuqiang Yang, Yujian Zhang, Meng Wei, Hanqing Wang, Yilun Chen, Tai Wang and Jiangmiao Pang},
-    booktitle={2026 IEEE International Conference on Robotics and Automation (ICRA)},
-    year = {2026},
-}
+ls
+ros2 bag play <your_bag_dir>
 ```
 
-</details>
+### 1.4 RViz2 可视化
 
+在另一终端启动：
 
-## 📄 License
+```bash
+rviz2
+```
 
-InternNav's codes are [MIT licensed](LICENSE).
-The open-sourced InternData-N1 data are under the <a rel="license" href="http://creativecommons.org/licenses/by-nc-sa/4.0/">Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License </a><a rel="license" href="http://creativecommons.org/licenses/by-nc-sa/4.0/"><img alt="Creative Commons License" style="border-width:0" src="https://i.creativecommons.org/l/by-nc-sa/4.0/80x15.png" /></a>.
-Other datasets like VLN-CE inherit their own distribution licenses.
+然后订阅：
 
-## 👏 Acknowledgement
+- RGB topic
+- depth topic
+- point cloud topic
 
-- [InternUtopia](https://github.com/InternRobotics/InternUtopia) (Previously `GRUtopia`): The closed-loop evaluation and GRScenes-100 data in this framework relies on the InternUtopia framework.
-- [Diffusion Policy](https://github.com/real-stanford/diffusion_policy): Diffusion policy implementation.
-- [LongCLIP](https://github.com/beichenzbc/Long-CLIP): Long-text CLIP model.
-- [VLN-CE](https://github.com/jacobkrantz/VLN-CE): Vision-and-Language Navigation in Continuous Environments based on Habitat.
-- [Qwen2.5-VL](https://github.com/QwenLM/Qwen2.5-VL): The pretrained vision-language foundation model.
-- [LeRobot](https://github.com/huggingface/lerobot): The data format used in this project largely follows the conventions of LeRobot.
+## 2. Conda Environment
+
+### 2.1 Create env
+
+```bash
+conda create -n internnav python=3.10 libxcb=1.14 -y
+conda activate internnav
+```
+
+### 2.2 Install PyTorch
+
+```bash
+pip install --upgrade pip setuptools wheel
+pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 \
+  --index-url https://download.pytorch.org/whl/cu118
+```
+
+### 2.3 Core dependencies
+
+```bash
+cd $PROJECT_ROOT
+
+pip install -U pip setuptools wheel ninja psutil packaging setuptools_scm
+pip install -r requirements/core_requirements.txt
+pip install flask numpy-quaternion
+pip install accelerate==1.4.0 diffusers==0.32.2 ftfy==6.3.1 \
+  transformers==4.51.0 safetensors einops
+pip install flash_attn==2.7.4.post1 --no-build-isolation
+```
+
+### 2.4 Check torch / cuda
+
+```bash
+python -c "import torch; print(torch.__version__); print(torch.cuda.is_available())"
+```
+
+## 3. Model Weights
+
+`InternVLA-N1-DualVLN` 主模型权重需要放到：
+
+```bash
+$WEIGHTS_ROOT/internnav
+```
+
+如果网络能直接访问 Hugging Face：
+
+```bash
+python scripts/realworld/download_internvla_weights.py
+```
+
+如果服务器网络不稳定，建议：
+
+1. 本地下载权重
+2. 再用 `scp` 同步到服务器
+
+例如：
+
+```bash
+scp -P <port> -r /local/path/internnav user@server:$WEIGHTS_ROOT/
+```
+
+## 4. Extra Checkpoints
+
+除了主模型权重，还需要 `Depth Anything V2` 的附加权重：
+
+```bash
+checkpoints/depth_anything_v2_metric_hypersim_vits.pth
+```
+
+这个文件会被 `internnav/model/basemodel/internvla_n1/internvla_n1_arch.py` 加载。
+
+如果服务器下不动，建议本地下载后再上传：
+
+```bash
+curl -L \
+  https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Hypersim-Small/resolve/main/depth_anything_v2_metric_hypersim_vits.pth \
+  -o checkpoints/depth_anything_v2_metric_hypersim_vits.pth
+```
+
+## 5. Git Submodules
+
+以下子模块需要初始化：
+
+```bash
+cd $PROJECT_ROOT
+git submodule update --init internnav/model/basemodel/LongCLIP
+git submodule update --init third_party/diffusion-policy
+```
+
+否则容易遇到：
+
+```text
+ModuleNotFoundError: No module named 'internnav.model.basemodel.LongCLIP.model'
+```
+
+## 6. Common Issues During Reproduction
+
+### 6.1 `diffusers` version mismatch
+
+报错：
+
+```text
+TypeError: LuminaNextDiT2DModel._set_gradient_checkpointing() got an unexpected keyword argument 'enable'
+```
+
+处理：
+
+```bash
+pip uninstall -y diffusers
+pip install diffusers==0.32.2
+```
+
+### 6.2 `pkg_resources` missing
+
+报错：
+
+```text
+ModuleNotFoundError: No module named 'pkg_resources'
+```
+
+处理：
+
+```bash
+/home/ldq/anaconda3/envs/internnav/bin/pip install "setuptools==80.9.0"
+```
+
+### 6.3 `test_data/...` directory missing
+
+报错：
+
+```text
+FileNotFoundError: test_data/<timestamp>/debug_raw_xxx.jpg
+```
+
+原因：
+
+- `reset()` 会创建 `self.save_dir`
+- 第一次 warmup 前如果没先 `reset()`，目录不会生成
+
+### 6.4 `depth_camera_filtering` warning
+
+```text
+Warning: (No module named 'depth_camera_filtering'), Habitat Evaluation is not loaded in this runtime.
+```
+
+这个在不使用 Habitat 的情况下可以先忽略，不是当前真机链的主阻塞项。
+
+## 7. Warmup Success Signal
+
+当你看到类似输出时，说明主模型和推理链已经基本跑通：
+
+```text
+Loading checkpoint shards: 100% ... 4/4
+output 1  ←←←← cost: 2.285...
+```
+
+这里的 `←←←←` 表示模型输出了一串高层动作，含义接近“连续左转”。
+
+注意：如果你使用的是默认 warmup，这一步输入的通常是：
+
+- 一张全黑 RGB 假图
+- 一张全 0 depth 假图
+- 文本 `"hello"`
+
+所以它的意义是**链路跑通**，不是导航效果验证。
+
+## 8. InternVLA-N1 Dual-System Logic
+
+InternVLA-N1 是典型的双系统结构：
+
+- **System 2**
+  - 负责高层理解与决策
+  - 输入：当前图像 + 历史图像 + 指令
+  - 输出：离散动作，或像素目标 + latent
+- **System 1**
+  - 负责低层轨迹生成
+  - 输入：latent + 当前视觉输入
+  - 输出：短轨迹，再转成可执行动作
+
+`partial_async` 模式下：
+
+- `System 2` 低频规划
+- `System 1` 高频执行
+
+这也是 `InternVLA-N1` 和普通单模型导航链路的主要区别。
+
+## 9. RGB-Only vs RGB-D
+
+官方 README 里：
+
+- `InternVLA-N1 (Dual System) DualVLN` 标成 `RGB`
+- `InternVLA-N1 (Dual System) w/ NavDP*` 标成 `RGB-D`
+
+但当前 `scripts/realworld` 这条实现仍保留了 `depth` 输入，并且在 `System 1` 分支里实际会用到 depth。
+
+所以当前实践建议是：
+
+- 高层测试：可以只传真实 RGB
+- 没有真实 depth 时：先补一张全 0 假 depth
+- 真机执行验证：最好还是准备真实 depth
+
+## 10. Offline Real Image Test
+
+新增脚本：
+
+```bash
+scripts/realworld/debug_real_image_internvla.py
+```
+
+用法示例：
+
+```bash
+python scripts/realworld/debug_real_image_internvla.py \
+  --device cuda:0 \
+  --model_path $WEIGHTS_ROOT/internnav \
+  --rgb_path /path/to/rgb.jpg \
+  --instruction "Go to the chair"
+```
+
+如果你有深度图，也可以额外传：
+
+```bash
+--depth_path /path/to/depth.png
+```
+
+如果不传 `depth_path`，脚本会自动补一张同尺寸的全 0 depth。
+
+输出会是：
+
+- `discrete_action`
+- `pixel_goal`
+- `trajectory`
+
+之一或组合的 JSON 结果。
+
+## 11. Real-World Deployment Chain
+
+当前真机部署链主要是这条：
+
+```text
+RGB / Depth / Odom
+-> http_internvla_client.py
+-> HTTP request
+-> http_internvla_server.py
+-> InternVLAN1AsyncAgent
+-> action / trajectory
+-> controller
+-> robot
+```
+
+其中：
+
+- `http_internvla_client.py`
+  负责 ROS 2 订阅与请求发送
+- `http_internvla_server.py`
+  负责加载模型与推理
+
+## 12. Unitree Go2 / Go2W / B2 Notes
+
+如果目标平台是 Go2 系列，建议重点确认：
+
+- 相机内参
+- 相机分辨率
+- depth 话题是否对齐
+- odom 是否稳定
+- `cmd_vel` 与底盘控制接口是否对应
+
+建议先完成：
+
+1. ROS 2 话题打通
+2. `http_internvla_server.py --debug_once` 跑通
+3. 再接真实客户端与机器狗
+
+## 13. Suggested Debug Order
+
+推荐的排查顺序：
+
+1. conda 环境创建
+2. torch / cuda 检查
+3. core requirements 安装
+4. submodule 初始化
+5. 主模型权重放好
+6. Depth Anything 附加权重放好
+7. `http_internvla_server.py --debug_once`
+8. `debug_real_image_internvla.py` 测真实图片
+9. 再接 ROS 2 client 和 Go2
+
+## 14. Acknowledgement
+
+本仓库复现与整理基于以下项目与文档：
+
+- InternNav
+- InternVLA-N1 / DualVLN
+- InternNav official docs
+- InternNav-deploy
+- ShanghaiTech related deployment tutorial notes
