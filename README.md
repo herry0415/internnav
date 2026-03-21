@@ -1,91 +1,126 @@
-# InternNav Reproduction Notes
+# InternNav Reproduction & Deployment Notes
 
-这是我基于官方 [InternNav](https://github.com/InternRobotics/InternNav) 做的复现与部署整理版 README，主要面向：
+这是我基于官方 **InternNav / InternVLA-N1** 做的复现与部署整理版 README，主要面向：
 
-- `InternVLA-N1 / DualVLN` 环境配置
-- `ROS 2 + RealSense` 数据采集与回放
-- `scripts/realworld` 真机部署链路理解
-- `Unitree Go2 / Go2W / B2` 边缘部署调试
+- **InternVLA-N1 / DualVLN 环境配置**
+- **模型权重与附加 checkpoint 准备**
+- **`scripts/realworld` 真机部署链路理解**
+- **Unitree Go2 / Go2W / B2 边缘部署调试**
 
-这份文档更偏实践记录，目标是把从环境搭建到模型 warmup 跑通的关键步骤串起来。
+这份文档更偏**复现记录**与**工程落地说明**，适合直接放在 GitHub 页面上作为个人复现项目说明。
 
 ## Related Links
 
-- Official repo: https://github.com/InternRobotics/InternNav
-- Official docs: https://internrobotics.github.io/user_guide/internnav/tutorials/index.html
-- Go2 deployment repo: https://github.com/cmjang/InternNav-deploy
-- InternVLA-N1 DualVLN weights: https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN
-- DualVLN paper: https://arxiv.org/abs/2512.08186
+- **Official repo**: https://github.com/InternRobotics/InternNav
+- **Official docs**: https://internrobotics.github.io/user_guide/internnav/tutorials/index.html
+- **Go2 deployment repo**: https://github.com/cmjang/InternNav-deploy
+- **DualVLN weights**: https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN
+- **DualVLN paper**: https://arxiv.org/abs/2512.08186
 
-## Repository Notes
+## Repository Focus
 
-本仓库里和复现相关的几个重点脚本：
+本仓库里和复现最相关的几个文件：
 
 - `scripts/realworld/http_internvla_server.py`
-  真机侧模型服务端，负责加载 `InternVLAN1AsyncAgent`
+  - 真机侧模型服务端
 - `scripts/realworld/http_internvla_client.py`
-  ROS 2 客户端，订阅 RGB / depth / odom，并与服务端通信
+  - ROS 2 客户端，负责 RGB / depth / odom 订阅与 HTTP 请求发送
 - `scripts/realworld/download_internvla_weights.py`
-  下载 `InternVLA-N1-DualVLN` 权重的辅助脚本
+  - 下载 `InternVLA-N1-DualVLN` 权重
 - `scripts/realworld/debug_real_image_internvla.py`
-  离线真实图片调试脚本，支持只传 RGB，depth 可选
+  - 离线真实图片调试脚本
 
-## 1. ROS 2 RealSense Workflow
+## InternVLA-N1 Dual-System Logic
 
-标准的 ROS 2 传感器数据采集与回放流程如下。
+**InternVLA-N1** 的核心不是两个完全独立的模型顺序调用，而是一个**双系统链路**：
 
-### 1.1 启动相机驱动
+- **System 2**
+  - 负责**高层理解与决策**
+  - 输入：**当前图像 + 历史图像 + 指令**
+  - 输出：
+    - **离散动作序列**
+    - 或 **像素目标 + latent**
 
-```bash
-cd realsense_ws/
-source install/setup.bash
-ros2 launch realsense2_camera rs_launch.py enable_pointcloud:=true device_type:=d435
+- **System 1**
+  - 负责**低层轨迹生成与执行**
+  - 输入：**latent + 当前视觉输入**
+  - 输出：**短轨迹**，再转成可执行动作
+
+### 关键理解
+
+- **System 2 是“高层规划器”**
+- **System 1 是“低层执行器”**
+- 两者之间最重要的桥梁不是文本，而是 **latent**
+
+### 运行时大致流程
+
+1. `Evaluator / Client` 把观测交给 agent
+2. agent 决定当前是否需要跑 **System 2**
+3. **System 2** 输出：
+   - 离散动作，直接执行
+   - 或 `pixel_goal + latent`
+4. 如果输出 `latent`，进入 **System 1**
+5. **System 1** 用 `latent` 生成短轨迹，再离散化为动作
+
+### partial_async 的含义
+
+`partial_async` 是这套工程实现里最关键的调度方式：
+
+- **System 2 低频规划**
+- **System 1 高频执行**
+
+直观理解：
+
+- `System 2` 先给一个中短期意图
+- `System 1` 连续执行若干步
+- 达到阈值后，再重新触发一次 `System 2`
+
+这也是 `InternVLA-N1` 和很多普通单模型导航方法最大的区别之一。
+
+## Suggested Debug Order
+
+建议按下面的顺序往前推进，这样最不容易卡死在细枝末节上：
+
+1. **创建 conda 环境**
+2. **安装 PyTorch / CUDA**
+3. **安装 core requirements**
+4. **安装 InternVLA-N1 关键依赖**
+5. **初始化 git submodule**
+6. **准备主模型权重**
+7. **准备 `Depth Anything V2` 附加权重**
+8. **先跑 `http_internvla_server.py --debug_once`**
+9. **看到 warmup 成功输出后，再接真实客户端**
+10. **最后再接 Go2 / Go2W / B2 真机链路**
+
+### Warmup 跑通的标志
+
+当看到类似输出时，说明主模型和推理链路已经基本跑通：
+
+```text
+Loading checkpoint shards: 100% ... 4/4
+output 1  ←←←← cost: 2.285...
 ```
 
-### 1.2 检查话题
+这里的 `←←←←` 表示模型生成了一串高层动作，含义接近“连续左转”。
 
-```bash
-ros2 topic list
-ros2 topic echo /camera/color/image_raw
-```
+注意：如果你跑的是默认 warmup，这一步通常输入的是：
 
-### 1.3 录制与回放
+- 一张**全黑 RGB 假图**
+- 一张**全 0 depth 假图**
+- 文本 `"hello"`
 
-```bash
-mkdir -p bags
-cd bags
+所以它的意义是：**模型推理链已经打通**，不代表导航效果本身已经验证完成。
 
-ros2 bag record /camera/color/image_raw
-ros2 bag record /camera/color/image_raw /camera/depth/image_rect_raw
+## Conda Environment
 
-ls
-ros2 bag play <your_bag_dir>
-```
-
-### 1.4 RViz2 可视化
-
-在另一终端启动：
-
-```bash
-rviz2
-```
-
-然后订阅：
-
-- RGB topic
-- depth topic
-- point cloud topic
-
-## 2. Conda Environment
-
-### 2.1 Create env
+### 1. Create env
 
 ```bash
 conda create -n internnav python=3.10 libxcb=1.14 -y
 conda activate internnav
 ```
 
-### 2.2 Install PyTorch
+### 2. Install PyTorch
 
 ```bash
 pip install --upgrade pip setuptools wheel
@@ -93,7 +128,7 @@ pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 \
   --index-url https://download.pytorch.org/whl/cu118
 ```
 
-### 2.3 Core dependencies
+### 3. Core dependencies
 
 ```bash
 cd $PROJECT_ROOT
@@ -106,21 +141,21 @@ pip install accelerate==1.4.0 diffusers==0.32.2 ftfy==6.3.1 \
 pip install flash_attn==2.7.4.post1 --no-build-isolation
 ```
 
-### 2.4 Check torch / cuda
+### 4. Check torch / cuda
 
 ```bash
 python -c "import torch; print(torch.__version__); print(torch.cuda.is_available())"
 ```
 
-## 3. Model Weights
+## Model Weights
 
-`InternVLA-N1-DualVLN` 主模型权重需要放到：
+主模型权重建议放到：
 
 ```bash
 $WEIGHTS_ROOT/internnav
 ```
 
-如果网络能直接访问 Hugging Face：
+如果网络可以直接访问 Hugging Face：
 
 ```bash
 python scripts/realworld/download_internvla_weights.py
@@ -128,26 +163,30 @@ python scripts/realworld/download_internvla_weights.py
 
 如果服务器网络不稳定，建议：
 
-1. 本地下载权重
-2. 再用 `scp` 同步到服务器
+1. **本地下载**
+2. **再用 `scp` 传到服务器**
 
-例如：
+示例：
 
 ```bash
 scp -P <port> -r /local/path/internnav user@server:$WEIGHTS_ROOT/
 ```
 
-## 4. Extra Checkpoints
+## Extra Checkpoints
 
-除了主模型权重，还需要 `Depth Anything V2` 的附加权重：
+除了主模型权重，还需要这个附加文件：
 
 ```bash
 checkpoints/depth_anything_v2_metric_hypersim_vits.pth
 ```
 
-这个文件会被 `internnav/model/basemodel/internvla_n1/internvla_n1_arch.py` 加载。
+它会被：
 
-如果服务器下不动，建议本地下载后再上传：
+- `internnav/model/basemodel/internvla_n1/internvla_n1_arch.py`
+
+在初始化 `Depth Anything V2` 时加载。
+
+如果服务器下不动，建议本地下载再上传：
 
 ```bash
 curl -L \
@@ -155,7 +194,7 @@ curl -L \
   -o checkpoints/depth_anything_v2_metric_hypersim_vits.pth
 ```
 
-## 5. Git Submodules
+## Git Submodules
 
 以下子模块需要初始化：
 
@@ -171,9 +210,9 @@ git submodule update --init third_party/diffusion-policy
 ModuleNotFoundError: No module named 'internnav.model.basemodel.LongCLIP.model'
 ```
 
-## 6. Common Issues During Reproduction
+## Common Issues
 
-### 6.1 `diffusers` version mismatch
+### 1. `diffusers` version mismatch
 
 报错：
 
@@ -188,7 +227,7 @@ pip uninstall -y diffusers
 pip install diffusers==0.32.2
 ```
 
-### 6.2 `pkg_resources` missing
+### 2. `pkg_resources` missing
 
 报错：
 
@@ -202,7 +241,7 @@ ModuleNotFoundError: No module named 'pkg_resources'
 /home/ldq/anaconda3/envs/internnav/bin/pip install "setuptools==80.9.0"
 ```
 
-### 6.3 `test_data/...` directory missing
+### 3. `test_data/...` directory missing
 
 报错：
 
@@ -215,105 +254,17 @@ FileNotFoundError: test_data/<timestamp>/debug_raw_xxx.jpg
 - `reset()` 会创建 `self.save_dir`
 - 第一次 warmup 前如果没先 `reset()`，目录不会生成
 
-### 6.4 `depth_camera_filtering` warning
+### 4. `depth_camera_filtering` warning
 
 ```text
 Warning: (No module named 'depth_camera_filtering'), Habitat Evaluation is not loaded in this runtime.
 ```
 
-这个在不使用 Habitat 的情况下可以先忽略，不是当前真机链的主阻塞项。
+如果当前不使用 Habitat，这条 warning 可以先忽略。
 
-## 7. Warmup Success Signal
+## Real-World Deployment Chain
 
-当你看到类似输出时，说明主模型和推理链已经基本跑通：
-
-```text
-Loading checkpoint shards: 100% ... 4/4
-output 1  ←←←← cost: 2.285...
-```
-
-这里的 `←←←←` 表示模型输出了一串高层动作，含义接近“连续左转”。
-
-注意：如果你使用的是默认 warmup，这一步输入的通常是：
-
-- 一张全黑 RGB 假图
-- 一张全 0 depth 假图
-- 文本 `"hello"`
-
-所以它的意义是**链路跑通**，不是导航效果验证。
-
-## 8. InternVLA-N1 Dual-System Logic
-
-InternVLA-N1 是典型的双系统结构：
-
-- **System 2**
-  - 负责高层理解与决策
-  - 输入：当前图像 + 历史图像 + 指令
-  - 输出：离散动作，或像素目标 + latent
-- **System 1**
-  - 负责低层轨迹生成
-  - 输入：latent + 当前视觉输入
-  - 输出：短轨迹，再转成可执行动作
-
-`partial_async` 模式下：
-
-- `System 2` 低频规划
-- `System 1` 高频执行
-
-这也是 `InternVLA-N1` 和普通单模型导航链路的主要区别。
-
-## 9. RGB-Only vs RGB-D
-
-官方 README 里：
-
-- `InternVLA-N1 (Dual System) DualVLN` 标成 `RGB`
-- `InternVLA-N1 (Dual System) w/ NavDP*` 标成 `RGB-D`
-
-但当前 `scripts/realworld` 这条实现仍保留了 `depth` 输入，并且在 `System 1` 分支里实际会用到 depth。
-
-所以当前实践建议是：
-
-- 高层测试：可以只传真实 RGB
-- 没有真实 depth 时：先补一张全 0 假 depth
-- 真机执行验证：最好还是准备真实 depth
-
-## 10. Offline Real Image Test
-
-新增脚本：
-
-```bash
-scripts/realworld/debug_real_image_internvla.py
-```
-
-用法示例：
-
-```bash
-python scripts/realworld/debug_real_image_internvla.py \
-  --device cuda:0 \
-  --model_path $WEIGHTS_ROOT/internnav \
-  --rgb_path /path/to/rgb.jpg \
-  --instruction "Go to the chair"
-```
-
-如果你有深度图，也可以额外传：
-
-```bash
---depth_path /path/to/depth.png
-```
-
-如果不传 `depth_path`，脚本会自动补一张同尺寸的全 0 depth。
-
-输出会是：
-
-- `discrete_action`
-- `pixel_goal`
-- `trajectory`
-
-之一或组合的 JSON 结果。
-
-## 11. Real-World Deployment Chain
-
-当前真机部署链主要是这条：
+当前真机部署链主流程如下：
 
 ```text
 RGB / Depth / Odom
@@ -328,42 +279,90 @@ RGB / Depth / Odom
 
 其中：
 
-- `http_internvla_client.py`
-  负责 ROS 2 订阅与请求发送
-- `http_internvla_server.py`
-  负责加载模型与推理
+- **`http_internvla_client.py`**
+  - 负责 ROS 2 订阅与请求发送
+- **`http_internvla_server.py`**
+  - 负责模型加载与推理
 
-## 12. Unitree Go2 / Go2W / B2 Notes
+## ROS 2 RealSense Workflow
+
+这部分放在后面，主要作为**真机数据采集与回放**的标准操作记录。
+
+### 1. Launch RealSense
+
+```bash
+cd realsense_ws/
+source install/setup.bash
+ros2 launch realsense2_camera rs_launch.py enable_pointcloud:=true device_type:=d435
+```
+
+### 2. Check topics
+
+```bash
+ros2 topic list
+ros2 topic echo /camera/color/image_raw
+```
+
+### 3. Record and replay
+
+```bash
+mkdir -p bags
+cd bags
+
+ros2 bag record /camera/color/image_raw
+ros2 bag record /camera/color/image_raw /camera/depth/image_rect_raw
+
+ls
+ros2 bag play <your_bag_dir>
+```
+
+### 4. Visualize in RViz2
+
+```bash
+rviz2
+```
+
+订阅并显示：
+
+- RGB topic
+- depth topic
+- point cloud topic
+
+## Offline Real Image Test
+
+**TODO**
+
+当前仓库里已经增加了离线图片调试脚本：
+
+```bash
+scripts/realworld/debug_real_image_internvla.py
+```
+
+后续可继续补：
+
+- 真实 RGB 单图测试流程
+- depth 可选输入的测试流程
+- 输出结果保存与批量测试说明
+
+## Unitree Go2 / Go2W / B2 Notes
 
 如果目标平台是 Go2 系列，建议重点确认：
 
-- 相机内参
-- 相机分辨率
-- depth 话题是否对齐
-- odom 是否稳定
-- `cmd_vel` 与底盘控制接口是否对应
+- **相机内参**
+- **相机分辨率**
+- **depth 话题是否对齐**
+- **odom 是否稳定**
+- **`cmd_vel` 与底盘控制接口是否匹配**
 
-建议先完成：
+建议按以下顺序推进：
 
-1. ROS 2 话题打通
-2. `http_internvla_server.py --debug_once` 跑通
-3. 再接真实客户端与机器狗
+1. **ROS 2 话题打通**
+2. **`http_internvla_server.py --debug_once` 跑通**
+3. **真实图片离线测试**
+4. **再接真实客户端**
+5. **最后接机器狗**
 
-## 13. Suggested Debug Order
-
-推荐的排查顺序：
-
-1. conda 环境创建
-2. torch / cuda 检查
-3. core requirements 安装
-4. submodule 初始化
-5. 主模型权重放好
-6. Depth Anything 附加权重放好
-7. `http_internvla_server.py --debug_once`
-8. `debug_real_image_internvla.py` 测真实图片
-9. 再接 ROS 2 client 和 Go2
-
-## 14. Acknowledgement
+## Acknowledgement
 
 本仓库复现与整理基于以下项目与文档：
 
