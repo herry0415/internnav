@@ -1,4 +1,16 @@
+<div align="center">
+
 # InternNav Reproduction & Deployment Notes
+
+**InternVLA-N1 / DualVLN / ROS 2 / Go2 deployment notes**
+
+[Official Repo](https://github.com/InternRobotics/InternNav) ·
+[Official Docs](https://internrobotics.github.io/user_guide/internnav/tutorials/index.html) ·
+[Go2 Deploy Repo](https://github.com/cmjang/InternNav-deploy) ·
+[DualVLN Weights](https://huggingface.co/InternRobotics/InternVLA-N1-DualVLN) ·
+[DualVLN Paper](https://arxiv.org/abs/2512.08186)
+
+</div>
 
 这是我基于官方 **InternNav / InternVLA-N1** 做的复现与部署整理版 README，主要面向：
 
@@ -7,7 +19,42 @@
 - **`scripts/realworld` 真机部署链路理解**
 - **Unitree Go2 / Go2W / B2 边缘部署调试**
 
-这份文档更偏**复现记录**与**工程落地说明**，适合直接放在 GitHub 页面上作为个人复现项目说明。
+
+
+## Current Status
+
+- **Environment build**: done
+- **DualVLN main weights**: done
+- **LongCLIP / diffusion-policy submodules**: done
+- **`http_internvla_server.py --debug_once` warmup**: done
+- **Offline real image test**: todo
+- **Go2 end-to-end deployment**: todo
+
+## Quick Start
+
+如果你只是想快速复现到 **warmup 跑通**，可以先按这 4 步：
+
+1. **创建 conda 环境并安装 PyTorch**
+2. **安装 `requirements/core_requirements.txt` 与 `InternVLA-N1` 关键依赖**
+3. **准备主模型权重 + `Depth Anything V2` 附加权重**
+4. **运行 `http_internvla_server.py --debug_once`**
+
+对应最小命令：
+
+```bash
+conda create -n internnav python=3.10 libxcb=1.14 -y
+conda activate internnav
+
+pip install torch==2.5.1 torchvision==0.20.1 torchaudio==2.5.1 \
+  --index-url https://download.pytorch.org/whl/cu118
+
+cd $PROJECT_ROOT
+pip install -r requirements/core_requirements.txt
+pip install flask numpy-quaternion
+pip install accelerate==1.4.0 diffusers==0.32.2 ftfy==6.3.1 \
+  transformers==4.51.0 safetensors einops
+pip install flash_attn==2.7.4.post1 --no-build-isolation
+```
 
 ## Related Links
 
